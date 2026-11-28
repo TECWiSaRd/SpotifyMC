@@ -94,7 +94,7 @@ Da Bro Crossroad - Create & chill
 
 When the music stops or the queue runs out, your normal MOTD comes back. Only the running server's copy changes; `server.properties` is never edited, so a crash or restart always comes back with your own MOTD. The server list refreshes it every few seconds.
 
-To configure it, edit the `[motd]` section of `world/serverconfig/spotifymc-server.toml`:
+To configure it, edit the `[motd]` section of `config/spotifymc-server.toml` (in the server folder; on exaroton, *Files → config*):
 
 | Setting | Default | |
 |---|---|---|
@@ -105,7 +105,7 @@ To configure it, edit the `[motd]` section of `world/serverconfig/spotifymc-serv
 
 Changes apply from the next song.
 
-By default anyone can use the control commands. Set `controlPermissionLevel = 2` in `world/serverconfig/spotifymc-server.toml` to limit them to operators.
+By default anyone can use the control commands. Set `controlPermissionLevel = 2` in `config/spotifymc-server.toml` (in the server folder; on exaroton, *Files → config*) to limit them to operators.
 
 ### `/musicclient` (only affects you)
 
@@ -129,7 +129,7 @@ When you join a world, the mod checks [GitHub Releases](https://github.com/TECWi
 
 Restart Minecraft to use the new version. Nothing is downloaded unless you click. To turn off the check, set *Check for Updates on Join* to off in the config.
 
-**Servers update themselves.** A dedicated server, such as one on exaroton, checks GitHub when it starts and every 12 hours. It installs a newer version the same way: checksum-verified, replacing the old jar. The new version takes effect at the next restart. Online operators get a chat message with a **[Restart server]** button, which restarts the server through exaroton. The button only works for someone who has set an exaroton token. To update by hand instead, set `autoUpdate = false` in `world/serverconfig/spotifymc-server.toml`.
+**Servers update themselves.** A dedicated server, such as one on exaroton, checks GitHub when it starts and every 12 hours. It installs a newer version the same way: checksum-verified, replacing the old jar. The new version takes effect at the next restart. Online operators get a chat message with a **[Restart server]** button, which restarts the server through exaroton. The button only works for someone who has set an exaroton token. To update by hand instead, set `autoUpdate = false` in `config/spotifymc-server.toml` (in the server folder; on exaroton, *Files → config*).
 
 Players and the server don't have to be on the same version. Features follow whichever side runs them: queue and radio features come from the server, while volume, updates and exaroton come from the player. Music keeps working across versions unless an update changes the network protocol. In that case, mismatched players can still join but hear no music until they update.
 
