@@ -2,7 +2,9 @@ package com.spotifymc.audio;
 
 import com.spotifymc.ClientConfig;
 import com.spotifymc.SpotifyMC;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -19,6 +21,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Consumer;
+import java.util.zip.GZIPInputStream;
 import net.neoforged.fml.loading.FMLPaths;
 
 /** Locates (and if allowed, downloads) the external yt-dlp and ffmpeg executables. */
@@ -42,14 +45,89 @@ public final class Tools {
         return FMLPaths.GAMEDIR.get().resolve("spotifymc").resolve("bin");
     }
 
-    public static Path ffmpeg() throws MissingToolException {
+    /**
+     * Pinned ffmpeg builds from github.com/eugeneware/ffmpeg-static (release b6.1.1): one
+     * self-contained executable per platform, gzipped. The SHA-256 of each .gz is built in, so a
+     * changed or tampered file is refused even if the release were modified later.
+     */
+    private record FfmpegBuild(String asset, String sha256) {}
+
+    private static final String FFMPEG_RELEASE = "https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/";
+
+    public static Path ffmpeg(Consumer<String> status) throws MissingToolException {
         Path p = find(ClientConfig.FFMPEG_PATH.get(), "ffmpeg");
-        if (p == null) {
-            throw new MissingToolException("ffmpeg not found. Install it ("
-                    + (MAC ? "brew install ffmpeg" : WINDOWS ? "winget install ffmpeg" : "your package manager")
-                    + "), put it in " + binDir() + ", or set ffmpegPath in the SpotifyMC client config.");
+        if (p != null) return p;
+        if (!ClientConfig.FFMPEG_PATH.get().isBlank()) {
+            throw new MissingToolException("ffmpeg not found at the ffmpegPath set in the SpotifyMC client config: "
+                    + ClientConfig.FFMPEG_PATH.get());
         }
-        return p;
+        FfmpegBuild build = ffmpegBuild();
+        if (ClientConfig.AUTO_DOWNLOAD_FFMPEG.get() && build != null) {
+            synchronized (DOWNLOAD_LOCK) {
+                Path managed = binDir().resolve(WINDOWS ? "ffmpeg.exe" : "ffmpeg");
+                if (Files.isRegularFile(managed)) return managed; // another thread just finished
+                status.accept("Downloading ffmpeg (one-time, about 30 MB)…");
+                try {
+                    downloadFfmpeg(build, managed);
+                    return managed;
+                } catch (IOException e) {
+                    throw new MissingToolException("Couldn't download ffmpeg: " + e.getMessage());
+                }
+            }
+        }
+        throw new MissingToolException("ffmpeg not found. Install it ("
+                + (MAC ? "brew install ffmpeg" : WINDOWS ? "winget install ffmpeg" : "your package manager")
+                + "), put it in " + binDir() + ", or set ffmpegPath in the SpotifyMC client config.");
+    }
+
+    /** The build for this computer, or null if there isn't one (e.g. 32-bit systems). */
+    private static FfmpegBuild ffmpegBuild() {
+        String arch = System.getProperty("os.arch").toLowerCase(Locale.ROOT);
+        boolean x64 = arch.equals("amd64") || arch.equals("x86_64");
+        if (MAC) {
+            return ARM ? new FfmpegBuild("ffmpeg-darwin-arm64.gz", "8923876afa8db5585022d7860ec7e589af192f441c56793971276d450ed3bbfa")
+                    : new FfmpegBuild("ffmpeg-darwin-x64.gz", "929b375c1182d956c51f7ac25e0b2b0411fb01f6f407aa15c9758efeb4242106");
+        }
+        if (WINDOWS) {
+            // No Windows-on-ARM build exists; those PCs run x64 programs through emulation.
+            return x64 || ARM ? new FfmpegBuild("ffmpeg-win32-x64.gz", "8883a3dffbd0a16cf4ef95206ea05283f78908dbfb118f73c83f4951dcc06d77") : null;
+        }
+        if (ARM) return new FfmpegBuild("ffmpeg-linux-arm64.gz", "754a678672298bc68156adff58aa7385a592c2b30b1d0ae8750c45c915c4bac0");
+        return x64 ? new FfmpegBuild("ffmpeg-linux-x64.gz", "bfe8a8fc511530457b528c48d77b5737527b504a3797a9bc4866aeca69c2dffa") : null;
+    }
+
+    private static void downloadFfmpeg(FfmpegBuild build, Path target) throws IOException {
+        HttpClient http = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.ALWAYS)
+                .connectTimeout(Duration.ofSeconds(15)).build();
+        byte[] gz;
+        try {
+            HttpResponse<byte[]> res = http.send(HttpRequest.newBuilder(URI.create(FFMPEG_RELEASE + build.asset()))
+                    .timeout(Duration.ofMinutes(10)).build(), HttpResponse.BodyHandlers.ofByteArray());
+            if (res.statusCode() != 200) throw new IOException("HTTP " + res.statusCode());
+            gz = res.body();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException("interrupted");
+        }
+        try {
+            String actual = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(gz));
+            if (!actual.equals(build.sha256())) throw new IOException("checksum mismatch, refusing to use download");
+        } catch (NoSuchAlgorithmException e) {
+            throw new IOException(e);
+        }
+
+        Files.createDirectories(target.getParent());
+        Path tmp = Files.createTempFile(target.getParent(), "ffmpeg", ".part");
+        try {
+            try (InputStream in = new GZIPInputStream(new ByteArrayInputStream(gz))) {
+                Files.copy(in, tmp, StandardCopyOption.REPLACE_EXISTING);
+            }
+            if (!WINDOWS && !tmp.toFile().setExecutable(true)) throw new IOException("couldn't mark ffmpeg executable");
+            Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } finally {
+            Files.deleteIfExists(tmp);
+        }
+        SpotifyMC.LOGGER.info("Downloaded ffmpeg to {}", target);
     }
 
     public static Path ytDlp(Consumer<String> status) throws MissingToolException {
@@ -87,12 +165,9 @@ public final class Tools {
 
     /** One-line summary for /musicclient status. */
     public static String describe() {
-        String ff;
-        try {
-            ff = ffmpeg().toString();
-        } catch (MissingToolException e) {
-            ff = "NOT FOUND";
-        }
+        Path found = find(ClientConfig.FFMPEG_PATH.get(), "ffmpeg");
+        String ff = found != null ? found.toString()
+                : ClientConfig.AUTO_DOWNLOAD_FFMPEG.get() && ffmpegBuild() != null ? "will be downloaded on first use" : "NOT FOUND";
         Path managed = binDir().resolve(ytDlpAssetName());
         String yt = !ClientConfig.YTDLP_PATH.get().isBlank() ? ClientConfig.YTDLP_PATH.get()
                 : Files.isRegularFile(managed) ? managed.toString()

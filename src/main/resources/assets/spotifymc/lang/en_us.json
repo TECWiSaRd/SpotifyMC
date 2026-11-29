@@ -38,5 +38,6 @@
   "spotifymc.configuration.showNowPlaying": "Show Current Song",
   "spotifymc.configuration.playingFormat": "Playing Text",
   "spotifymc.configuration.pausedFormat": "Paused Text",
-  "spotifymc.configuration.maxTitleLength": "Max Song Title Length"
+  "spotifymc.configuration.maxTitleLength": "Max Song Title Length",
+  "spotifymc.configuration.autoDownloadFfmpeg": "Auto-download ffmpeg"
 }

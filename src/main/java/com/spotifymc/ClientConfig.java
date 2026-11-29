@@ -13,6 +13,7 @@ public final class ClientConfig {
     public static final ModConfigSpec.ConfigValue<String> YTDLP_PATH;
     public static final ModConfigSpec.ConfigValue<String> FFMPEG_PATH;
     public static final ModConfigSpec.BooleanValue AUTO_DOWNLOAD_YTDLP;
+    public static final ModConfigSpec.BooleanValue AUTO_DOWNLOAD_FFMPEG;
     public static final ModConfigSpec.ConfigValue<String> YTDLP_EXTRA_ARGS;
     public static final ModConfigSpec.ConfigValue<List<? extends String>> ALLOWED_HOSTS;
 
@@ -46,6 +47,9 @@ public final class ClientConfig {
         AUTO_DOWNLOAD_YTDLP = b.comment("Download the official yt-dlp release from GitHub into .minecraft/spotifymc/bin",
                         "if it isn't installed, and refresh it weekly (YouTube changes break old versions).")
                 .define("autoDownloadYtDlp", true);
+        AUTO_DOWNLOAD_FFMPEG = b.comment("If ffmpeg isn't installed, download a ready-made copy (about 30 MB, checksum-verified)",
+                        "into .minecraft/spotifymc/bin the first time music plays.")
+                .define("autoDownloadFfmpeg", true);
         YTDLP_EXTRA_ARGS = b.comment("Extra arguments for yt-dlp, e.g. \"--cookies-from-browser firefox\" if YouTube",
                         "asks you to sign in.")
                 .define("ytDlpExtraArgs", "");

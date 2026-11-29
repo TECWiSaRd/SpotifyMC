@@ -37,16 +37,16 @@ Spotify doesn't let third-party software receive its audio (it's DRM-protected),
 | Where | What |
 |---|---|
 | Server | NeoForge 21.1.x for Minecraft 1.21.1, and this mod. Nothing else. |
-| Each client | This mod, **ffmpeg**, and **yt-dlp** (downloaded automatically by default). |
+| Each client | This mod. **ffmpeg** and **yt-dlp** are downloaded automatically the first time music plays. |
 
-Install ffmpeg:
+The first song therefore takes a little longer, while the mod downloads:
+- **ffmpeg** (about 30 MB), a ready-made, self-contained build for Windows, macOS (Intel and Apple Silicon) and Linux (x64 and ARM64), from [ffmpeg-static](https://github.com/eugeneware/ffmpeg-static) release b6.1.1. The mod has each file's SHA-256 checksum built in and refuses anything that doesn't match. Players who already have ffmpeg installed skip this download.
+- **yt-dlp**, the official release from GitHub, checked against the checksums that release publishes. The mod refreshes it weekly, because YouTube changes often break older versions.
+
+Both are saved in `.minecraft/spotifymc/bin/`, or the profile folder in CurseForge or Modrinth. To use your own copies instead, turn off *Auto-download ffmpeg* / *Auto-download yt-dlp*, then install them yourself:
 - macOS: `brew install ffmpeg`
-- Windows: `winget install ffmpeg` (restart the launcher afterwards)
-- Linux: `sudo apt install ffmpeg` (or your distribution's equivalent)
-
-Alternatively, put the `ffmpeg` or `ffmpeg.exe` binary in `.minecraft/spotifymc/bin/`.
-
-yt-dlp: by default the mod downloads the official release from GitHub into `.minecraft/spotifymc/bin/` the first time it's needed. It checks the SHA-256 checksum the release publishes, and refreshes the copy weekly, because YouTube changes often break older versions. To use your own install instead, turn off `autoDownloadYtDlp`.
+- Windows: `winget install ffmpeg`
+- Linux: `sudo apt install ffmpeg`. Flatpak launchers can't see system programs, so with those, keep auto-download on.
 
 ## Commands
 
@@ -180,7 +180,7 @@ The server decides what your client streams, so the client limits what a server 
 ## Troubleshooting
 
 - **"Sign in to confirm you're not a bot"**: YouTube is rate-limiting you. Set *Extra yt-dlp Arguments* to `--cookies-from-browser firefox` (or `chrome`, `safari`, ...).
-- **"ffmpeg not found"**: launchers started from the Dock or Start menu often don't see your shell's `PATH`. Set *ffmpeg Path* explicitly, or copy ffmpeg into `.minecraft/spotifymc/bin/`.
+- **"ffmpeg not found"**: this only happens with *Auto-download ffmpeg* turned off, or on 32-bit systems, which have no ready-made build. Install ffmpeg, set *ffmpeg Path*, or copy ffmpeg into `.minecraft/spotifymc/bin/`.
 - **Spotify: "Open Spotify on any device first"**: Spotify Connect needs a running Spotify app to control.
 - **Out of sync**: `/musicclient resync`.
 - Detailed errors are in `logs/latest.log` (search for `SpotifyMC`).

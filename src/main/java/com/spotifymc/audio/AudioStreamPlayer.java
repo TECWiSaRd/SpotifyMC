@@ -88,7 +88,7 @@ public final class AudioStreamPlayer {
         Path meta = null;
         List<String> ytErrors = new ArrayList<>();
         try {
-            Path ffmpegExe = Tools.ffmpeg();
+            Path ffmpegExe = Tools.ffmpeg(listener::onStatus);
             Path ytdlpExe = Tools.ytDlp(listener::onStatus);
             if (stopped) return;
 
