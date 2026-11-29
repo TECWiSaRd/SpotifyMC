@@ -14,13 +14,11 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.LongSupplier;
-import javax.sound.sampled.AudioFormat;
-import javax.sound.sampled.AudioSystem;
-import javax.sound.sampled.LineUnavailableException;
-import javax.sound.sampled.SourceDataLine;
+import net.minecraft.client.Minecraft;
 
 /**
- * Streams one track: {@code yt-dlp -o -} → {@code ffmpeg} → 48 kHz stereo PCM → speakers.
+ * Streams one track: {@code yt-dlp -o -} → {@code ffmpeg} → 48 kHz stereo PCM → Minecraft's
+ * sound engine (see {@link MusicStream}).
  *
  * <p>Sync: {@code targetPositionMs} says where playback should be right now (derived from the
  * server). Audio decoded before that point is thrown away, which absorbs yt-dlp start-up time
@@ -39,14 +37,18 @@ public final class AudioStreamPlayer {
         void onStatus(String message);
     }
 
-    private static final int SAMPLE_RATE = 48_000;
-    private static final int FRAME_BYTES = 4; // 16-bit stereo
+    private static final int SAMPLE_RATE = MusicStream.SAMPLE_RATE;
+    private static final int FRAME_BYTES = MusicStream.FRAME_BYTES;
     private static final double BYTES_PER_MS = SAMPLE_RATE * FRAME_BYTES / 1000.0;
-    private static final AudioFormat FORMAT = new AudioFormat(SAMPLE_RATE, 16, 2, true, false);
+    /** If Minecraft drops the sound (e.g. a long lag spike drained it), restart it at most this often. */
+    private static final int RESTART_COOLDOWN_TICKS = 40;
     /** Never drop audio unless we are at least this far behind. */
     private static final long CATCH_UP_SLACK_MS = 300;
 
-    /** Linear gain applied to samples, updated from the client thread each tick. */
+    /**
+     * Linear gain applied to samples (the mod's own volume, up to 2× boost), updated from the
+     * client thread each tick. Minecraft's Master and Jukebox sliders apply on top automatically.
+     */
     public static volatile float gain = 1f;
 
     private final String query;
@@ -55,7 +57,10 @@ public final class AudioStreamPlayer {
     private volatile boolean stopped;
     private volatile Process ytdlp;
     private volatile Process ffmpeg;
-    private volatile SourceDataLine line;
+    private final MusicStream stream = new MusicStream();
+    /** Only touched on the client thread. */
+    private MusicSoundInstance sound;
+    private int restartCooldown;
 
     public AudioStreamPlayer(String query, LongSupplier targetPositionMs, Listener listener) {
         this.query = query;
@@ -71,13 +76,36 @@ public final class AudioStreamPlayer {
 
     public void stop() {
         stopped = true;
-        SourceDataLine l = line;
-        if (l != null) {
-            l.stop();  // unblocks a pending write()
-            l.flush();
-        }
+        stream.finish(true); // unblocks the decoder
         kill(ytdlp);
         kill(ffmpeg);
+        Minecraft.getInstance().execute(() -> {
+            if (sound != null) Minecraft.getInstance().getSoundManager().stop(sound);
+            sound = null;
+        });
+    }
+
+    /**
+     * Client thread, every tick. Minecraft stops a streaming sound if it ever runs completely
+     * dry (a multi-second freeze can do that); if that happens mid-song, start it again.
+     */
+    public void tick() {
+        if (sound == null || stopped || stream.isDrained()) return;
+        if (restartCooldown > 0) {
+            restartCooldown--;
+            return;
+        }
+        var manager = Minecraft.getInstance().getSoundManager();
+        if (!manager.isActive(sound)) {
+            SpotifyMC.LOGGER.debug("Music sound was dropped by the sound engine, restarting it");
+            playSound();
+        }
+    }
+
+    private void playSound() {
+        sound = new MusicSoundInstance(stream);
+        restartCooldown = RESTART_COOLDOWN_TICKS;
+        Minecraft.getInstance().getSoundManager().play(sound);
     }
 
     public boolean isStopped() {
@@ -129,8 +157,6 @@ public final class AudioStreamPlayer {
             playPcm(new BufferedInputStream(ffmpeg.getInputStream(), 1 << 16), meta, ytErrors);
         } catch (Tools.MissingToolException e) {
             if (!stopped) listener.onError(e.getMessage());
-        } catch (LineUnavailableException e) {
-            if (!stopped) listener.onError("No audio output available: " + e.getMessage());
         } catch (Exception e) {
             if (!stopped) {
                 SpotifyMC.LOGGER.error("Music playback failed", e);
@@ -138,8 +164,7 @@ public final class AudioStreamPlayer {
             }
         } finally {
             stopped = true;
-            SourceDataLine l = line;
-            if (l != null) l.close();
+            stream.finish(false); // let whatever is already decoded play out
             kill(ytdlp);
             kill(ffmpeg);
             if (meta != null) {
@@ -152,30 +177,30 @@ public final class AudioStreamPlayer {
     }
 
     private void playPcm(InputStream pcm, Path meta, List<String> ytErrors) throws Exception {
-        byte[] buf = new byte[FRAME_BYTES * 1024];
         long bytesDecoded = 0;
         boolean started = false;
 
         while (!stopped) {
+            byte[] buf = new byte[MusicStream.CHUNK_BYTES];
             int n = pcm.readNBytes(buf, 0, buf.length);
             n -= n % FRAME_BYTES;
             if (n <= 0) break;
-
-            if (!started) {
-                started = true;
-                SourceDataLine l = AudioSystem.getSourceDataLine(FORMAT);
-                l.open(FORMAT, (int) (BYTES_PER_MS * 250)); // ~250 ms device buffer
-                l.start();
-                line = l;
-                reportStarted(meta);
-            }
+            if (n < buf.length) buf = java.util.Arrays.copyOf(buf, n);
 
             long positionMs = (long) (bytesDecoded / BYTES_PER_MS);
             bytesDecoded += n;
             if (positionMs + CATCH_UP_SLACK_MS < targetPositionMs.getAsLong()) continue; // catching up
 
             applyGain(buf, n, gain);
-            line.write(buf, 0, n);
+            if (!stream.put(buf)) break; // stopped while waiting for room
+
+            if (!started) {
+                started = true;
+                reportStarted(meta);
+                Minecraft.getInstance().execute(() -> {
+                    if (!stopped) playSound();
+                });
+            }
         }
 
         if (stopped) return;
@@ -189,8 +214,10 @@ public final class AudioStreamPlayer {
             listener.onError("Couldn't play track: " + reason.replaceFirst("^ERROR:\\s*", ""));
             return;
         }
-        line.drain();
-        listener.onFinished((long) (bytesDecoded / BYTES_PER_MS));
+        // Song fully decoded: wait until the sound engine has taken the rest, then report.
+        stream.finish(false);
+        while (!stopped && !stream.isDrained()) Thread.sleep(100);
+        if (!stopped) listener.onFinished((long) (bytesDecoded / BYTES_PER_MS));
     }
 
     private void reportStarted(Path meta) {

@@ -11,7 +11,6 @@ import java.util.Locale;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
-import net.minecraft.sounds.SoundSource;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.SelectMusicEvent;
@@ -187,10 +186,9 @@ public final class ClientMusic {
     // ---- events ----
 
     public static void onClientTick(ClientTickEvent.Post event) {
-        Minecraft mc = Minecraft.getInstance();
-        AudioStreamPlayer.gain = (float) (ClientConfig.VOLUME.get() / 100.0
-                * mc.options.getSoundSourceVolume(SoundSource.MASTER)
-                * mc.options.getSoundSourceVolume(SoundSource.RECORDS));
+        // Minecraft's Master and Jukebox/Note Blocks sliders are applied by its sound engine.
+        AudioStreamPlayer.gain = (float) (ClientConfig.VOLUME.get() / 100.0);
+        if (player != null) player.tick();
 
         // React to the toggle being flipped in the config screen.
         boolean enabled = ClientConfig.ENABLED.get();

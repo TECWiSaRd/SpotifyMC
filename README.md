@@ -23,7 +23,7 @@ A NeoForge 1.21.1 mod that plays YouTube and Spotify music in-game, synchronized
                    └────────────────────────────────────────┘
 ```
 
-The server never streams audio. It tells each client what is playing and how far in, and each client streams the audio itself. Because the server sends the position rather than a clock time, clocks that differ between machines don't matter.
+The server never streams audio. It tells each client what is playing and how far in, and each client streams the audio itself. Each client plays it through Minecraft's own sound engine, so music uses the output device and volume sliders from Minecraft's sound settings. Because the server sends the position rather than a clock time, clocks that differ between machines don't matter.
 
 ### A note on Spotify
 
@@ -111,7 +111,7 @@ By default anyone can use the control commands. Set `controlPermissionLevel = 2`
 
 | Command | |
 |---|---|
-| `/musicclient volume <0-200>` | Your music volume (default 100). Over 100 boosts quiet music. Also scaled by the Master and Jukebox/Note Blocks sliders |
+| `/musicclient volume <0-200>` | Your music volume (default 100). Over 100 boosts quiet music. Minecraft's Master and Jukebox/Note Blocks sliders also apply |
 | `/musicclient on` / `off` | Turn server music on or off just for you |
 | `/musicclient resync` | Restart the current track at the server's position |
 | `/musicclient status` | What's playing, and whether yt-dlp, ffmpeg and Spotify are set up |
@@ -189,7 +189,6 @@ The server decides what your client streams, so the client limits what a server 
 
 - Only the first 100 videos of a YouTube playlist are added.
 - Live internet radio station URLs (Icecast/SHOUTcast) work only if players add the station's site, or `*`, to `allowedHosts`. YouTube livestreams work by default and play until skipped.
-- Audio plays through the system's default output device, not the device selected in Minecraft's sound options.
 - Music isn't positional; it plays at the same volume wherever you are.
 
 ## Building

@@ -1,0 +1,7 @@
+{
+  "stream": {
+    "sounds": [
+      { "name": "spotifymc:stream", "stream": true }
+    ]
+  }
+}
